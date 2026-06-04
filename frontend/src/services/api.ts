@@ -46,12 +46,27 @@ export async function fetchCategories(): Promise<
   return response.json();
 }
 
+// Module-level cache so createExpense / updateExpense don't make
+// a redundant categories request on every call.
+let _categoriesCache: Array<{ id: number; name: string }> | null = null;
+
+export function invalidateCategoriesCache() {
+  _categoriesCache = null;
+}
+
+async function getCategories(): Promise<Array<{ id: number; name: string }>> {
+  if (!_categoriesCache) {
+    _categoriesCache = await fetchCategories();
+  }
+  return _categoriesCache;
+}
+
 /**
  * Create a new expense
  */
 export async function createExpense(data: ExpenseFormData): Promise<Expense> {
-  // Convert category name to category_id
-  const categories = await fetchCategories();
+  // Resolve category name to category_id using the cached categories list
+  const categories = await getCategories();
   const category = categories.find((c) => c.name === data.category);
 
   const expenseData = {
@@ -83,12 +98,25 @@ export async function updateExpense(
   id: number,
   data: Partial<ExpenseFormData>,
 ): Promise<Expense> {
+  // Resolve category name to category_id if category is provided
+  const expenseData: Record<string, unknown> = {
+    description: data.description,
+    amount: data.amount,
+    date: data.date,
+  };
+
+  if (data.category) {
+    const categories = await getCategories();
+    const category = categories.find((c) => c.name === data.category);
+    expenseData.category_id = category?.id;
+  }
+
   const response = await fetch(`${API_BASE_URL}/expenses/${id}`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ expense: data }),
+    body: JSON.stringify({ expense: expenseData }),
   });
 
   if (!response.ok) {
